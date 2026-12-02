@@ -546,6 +546,80 @@ describe('Teamrennen: Paarungen und Ausgleich', () => {
   })
 })
 
+describe('Teamrennen: gemischte Läufe', () => {
+  const teamsOf = (names: string[][]) => names.map((drivers, i) => ({ name: `T${i + 1}`, drivers }))
+  const four = teamsOf([['A', 'E'], ['B', 'F'], ['C', 'G'], ['D', 'H']])
+  const make = (opts: Partial<Parameters<typeof newSection>[1]> = {}, start = '2026-12-10', teams = four, maxPerHeat = 3) =>
+    computeEvent(def({ start, drivers: teams.flatMap((t) => t.drivers), maxPerHeat, teams: { mode: 'manual', size: 2, teams }, sections: [newSection('team', { id: 't', ...opts })] }), ctx())
+  const names = (h: { entrants: { name: string | null }[] }) => h.entrants.map((e) => e.name!)
+  const encounters = (heats: { entrants: { name: string | null }[] }[]) => {
+    const met = new Map<string, number>()
+    for (const h of heats) {
+      const n = names(h)
+      for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) {
+        const k = [n[i], n[j]].sort().join('-')
+        met.set(k, (met.get(k) ?? 0) + 1)
+      }
+    }
+    return met
+  }
+  const runsOf = (heats: { entrants: { name: string | null }[] }[]) => {
+    const c = new Map<string, number>()
+    for (const h of heats) for (const n of names(h)) c.set(n, (c.get(n) ?? 0) + 1)
+    return c
+  }
+
+  it('8 Fahrer, 4 Teams, 3 Spuren: volle Läufe, jeder 3×, jeder trifft jeden genau einmal', () => {
+    const s = make()
+    expect(s.sections[0].teamPlan).toMatchObject({ mode: 'mixed', perRound: 8, runs: 3, everyone: true })
+    expect(s.heats).toHaveLength(8)
+    expect(s.heats.every((h) => h.entrants.length === 3)).toBe(true)
+    // nie zwei aus einem Team im selben Lauf
+    for (const h of s.heats) expect(new Set(Object.values(h.teamOf ?? {})).size).toBe(3)
+    expect([...runsOf(s.heats).values()]).toEqual(Array(8).fill(3))
+    const met = encounters(s.heats)
+    expect(met.size).toBe(24)
+    expect([...met.values()].every((c) => c === 1)).toBe(true)
+    // möglichst selten zwei Läufe direkt hintereinander (bei 3 von 8 Fahrern je Lauf geht es nicht besser als 3)
+    const back = s.heats.slice(1).filter((h, i) => names(h).some((n) => names(s.heats[i]).includes(n))).length
+    expect(back).toBeLessThanOrEqual(3)
+  })
+
+  it('zweiter Durchgang: jede Begegnung genau ein zweites Mal', () => {
+    const s = make({ rounds: 2 })
+    expect(s.heats).toHaveLength(16)
+    expect(s.heats[8].note).toContain('Durchgang 2')
+    expect([...encounters(s.heats).values()].every((c) => c === 2)).toBe(true)
+  })
+
+  it('Durchgänge mit Gedächtnis: erst neue Begegnungen', () => {
+    const six = teamsOf([['A', 'G'], ['B', 'H'], ['C', 'I'], ['D', 'J'], ['E', 'K'], ['F', 'L']])
+    const s = make({ rounds: 3 }, '2026-12-10', six)
+    expect(s.sections[0].teamPlan).toMatchObject({ mode: 'mixed', perRound: 4, runs: 1 })
+    expect(s.heats.every((h) => h.entrants.length === 3)).toBe(true)
+    expect([...encounters(s.heats).values()].every((c) => c === 1)).toBe(true)
+  })
+
+  it('ungleich große Teams: jeder gleich oft, keine Teamkollegen im selben Lauf', () => {
+    const uneven = teamsOf([['A', 'E'], ['B', 'F'], ['C', 'G'], ['D']])
+    const s = make({}, '2026-12-10', uneven)
+    expect(s.heats.every((h) => h.entrants.length === 3)).toBe(true)
+    for (const h of s.heats) expect(new Set(Object.values(h.teamOf ?? {})).size).toBe(h.entrants.length)
+    expect(new Set(runsOf(s.heats).values()).size).toBe(1)
+  })
+
+  it('auch bei „Einer je Team“; vor dem Stichtag bleibt es bei Positionsduellen', () => {
+    expect(make({ teamMode: 'single' }).sections[0].teamPlan?.mode).toBe('mixed')
+    const old = make({ rounds: 2 }, '2026-11-22')
+    expect(old.sections[0].teamPlan?.mode).toBe('slots')
+    expect(old.heats.every((h) => h.entrants.length === 2)).toBe(true)
+  })
+
+  it('gleicher Startwert = gleicher Plan', () => {
+    expect(make({ rounds: 2 }).heats.map(names)).toEqual(make({ rounds: 2 }).heats.map(names))
+  })
+})
+
 describe('Wertung und Autos', () => {
   it('fair: Sieg gegen Stärkere bringt mehr', () => {
     const d = def({ drivers: ['A', 'G'], scoring: { method: 'fair', perBeaten: 1, win: 0 }, sections: [newSection('races', { id: 'r', rounds: 1 })] } as never)

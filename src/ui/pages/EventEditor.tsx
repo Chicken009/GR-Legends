@@ -878,6 +878,7 @@ const TEAM_PLAN_TEXT: Record<TeamPlan['mode'], string> = {
   groups: 'jedes Team einmal, Gruppen je Durchgang neu gemischt',
   split: 'jedes Team gegen jedes, mit wechselnder Aufstellung',
   slots: 'die Nr. 1 jedes Teams gegeneinander, dann die Nr. 2 usw.',
+  mixed: 'je Rennen ein Fahrer aus verschiedenen Teams',
 }
 
 /** Wie viele Rennen ein Durchgang hat; bei Paarungen optional nur ein halber Durchgang */
@@ -904,6 +905,11 @@ function TeamPlanHint({ plan, sec, onChange }: { plan: TeamPlan; sec: SectionDef
         1 Durchgang = {plan.perRound} Rennen ({TEAM_PLAN_TEXT[plan.mode]}){total != null && rounds > 1 ? ` · insgesamt ${total} Rennen` : ''}
         {half && (plan.mode === 'slots' ? ` · halber Durchgang: ${halfCount} Rennen, jeder fährt einmal` : ` · halber Durchgang: ${halfCount} Rennen, Gegner nach Elo ausgeglichen`)}
       </span>
+      {plan.mode === 'mixed' && (
+        <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
+          Jeder fährt {plan.runs}× je Durchgang{plan.everyone ? ' und trifft dabei jeden Fahrer der anderen Teams' : ''}. Weitere Durchgänge bringen zuerst Begegnungen, die es noch nicht gab.
+        </span>
+      )}
       {plan.mode === 'split' && (
         <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
           Ganze Teams passen nicht auf die Bahn: Jedes Team schickt {plan.perTeam} Fahrer pro Rennen. Wer fährt, wechselt reihum, sodass jeder gleich oft dran ist; die Aufstellungen sind versetzt, damit möglichst jeder einmal auf jeden trifft.

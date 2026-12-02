@@ -2,6 +2,7 @@ import type { Result, Session } from '../../types'
 import { isGuest } from '../drivers'
 import { isQuali, RATING } from '../rating'
 import { hashString, shuffle } from './random'
+import { mixSchedule } from './teamMix'
 import { heatLength, type CarRule, type EventDef, type SectionDef, type TeamDef } from './types'
 
 /**
@@ -99,9 +100,14 @@ export interface RankRow {
 export interface TeamPlan {
   /**
    * all = alle zusammen · pairs = zwei Teams je Lauf · groups = mehrere Teams je Lauf ·
-   * split = zwei Teams je Lauf mit einem Teil der Fahrer (reihum) · slots = Positionsduelle
+   * split = zwei Teams je Lauf mit einem Teil der Fahrer (reihum) · slots = Positionsduelle ·
+   * mixed = je Lauf ein Fahrer aus verschiedenen Teams, Begegnungen gleichmäßig verteilt
    */
-  mode: 'all' | 'pairs' | 'groups' | 'split' | 'slots'
+  mode: 'all' | 'pairs' | 'groups' | 'split' | 'slots' | 'mixed'
+  /** mixed: Einsätze je Fahrer und Durchgang */
+  runs?: number
+  /** mixed: In einem Durchgang trifft jeder auf jeden Fahrer der anderen Teams */
+  everyone?: boolean
   /** split: Fahrer je Team und Lauf */
   perTeam?: number
   /** Läufe in einem vollen Durchgang */
@@ -847,6 +853,13 @@ export const CAR_ROTATION_FROM = RATING.v2From
  */
 export const DOTD = { minPerOpponent: 0.1, tie: 0.05 }
 
+/**
+ * Gemischte Teamrennen (je Lauf ein Fahrer aus verschiedenen Teams, Begegnungen über alle
+ * Durchgänge verteilt) statt Positionsduellen, wenn nicht alle Teams in einen Lauf passen –
+ * für Wettkämpfe ab diesem Tag (ältere behalten ihre Läufe)
+ */
+export const TEAM_MIX_FROM = '2026-12-03'
+
 /** Teams „Nach Elo“ nach Schnitt statt Summe ausgleichen (`balanceAverages`) – für Wettkämpfe ab diesem Tag */
 export const TEAMS_BY_AVERAGE_FROM = RATING.v2From
 
@@ -1116,6 +1129,19 @@ function sectionTeam(env: Env, sec: SectionDef, teams: TeamState[], per: number)
     }
     return { mode: 'slots', perRound: maxSize * Math.ceil(teams.length / per), halfPossible: false, halfCount: 0 }
   }
+  // Passen nicht alle Teams in einen Lauf: je Lauf ein Fahrer aus so vielen Teams, wie Spuren da sind
+  function mixed(): TeamPlan | null {
+    if (env.def.start < TEAM_MIX_FROM || teams.length <= per) return null
+    const schedule = mixSchedule(teams.map((t) => members.get(t.id)!), per, rounds, `${env.def.seed}|${sec.id}`)
+    if (!schedule) return null
+    schedule.rounds.forEach((round, r) => {
+      for (const g of round) {
+        const ts = teams.filter((t) => g.some((d) => teamOfAll[d] === t.id))
+        add(ts, g, `${ts.map((t) => t.name).join(' gegen ')}${rounds > 1 ? ` · Durchgang ${r + 1}` : ''}`)
+      }
+    })
+    return { mode: 'mixed', perRound: schedule.rounds[0]?.length ?? 0, halfPossible: false, halfCount: 0, runs: schedule.runs, everyone: schedule.everyone }
+  }
   let plan: TeamPlan
   const choice = sec.teamMode ?? 'auto'
   const fitsTwo = maxSize * 2 <= per
@@ -1128,7 +1154,7 @@ function sectionTeam(env: Env, sec: SectionDef, teams: TeamState[], per: number)
     return { rr, halfPossible, half, list: half ?? Array.from({ length: rounds }, () => rr).flat() }
   }
   if (choice === 'single' && teams.length > 1) {
-    plan = slots()
+    plan = mixed() ?? slots()
   } else if (total <= per) {
     plan = { mode: 'all', perRound: 1, halfPossible: false, halfCount: 1 }
     for (let r = 0; r < rounds; r++) add(teams, teams.flatMap((t) => members.get(t.id)!), rounds > 1 ? `Durchgang ${r + 1}` : null)
@@ -1180,7 +1206,7 @@ function sectionTeam(env: Env, sec: SectionDef, teams: TeamState[], per: number)
       }
     })
   } else {
-    plan = slots()
+    plan = mixed() ?? slots()
   }
   // Teampunkte je Lauf: Schnitt der Fahrerpunkte, auf die größte Laufgröße hochgerechnet
   const biggest = Math.max(0, ...heats.map((h) => h.entrants.length))
