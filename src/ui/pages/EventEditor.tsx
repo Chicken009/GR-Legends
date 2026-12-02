@@ -907,6 +907,7 @@ function TeamPlanHint({ plan, sec, onChange }: { plan: TeamPlan; sec: SectionDef
       </span>
       {plan.mode === 'mixed' && (
         <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
+          {sec.teamMode === 'teams' && 'Team gegen Team ließe eine Spur frei, deshalb wie „Einer je Team“. '}
           Jeder fährt {plan.runs}× je Durchgang{plan.everyone ? ' und trifft dabei jeden Fahrer der anderen Teams' : ''}. Weitere Durchgänge bringen zuerst Begegnungen, die es noch nicht gab.
         </span>
       )}

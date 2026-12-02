@@ -1174,37 +1174,44 @@ function sectionTeam(env: Env, sec: SectionDef, teams: TeamState[], per: number)
       for (const g of chunkEven(order, perHeat)) if (g.length > 1) add(g, g.flatMap((t) => members.get(t.id)!), null)
     }
   } else if (choice === 'teams' && teams.length > 1) {
-    // Team gegen Team, aber nicht alle passen auf die Bahn: jedes Team schickt einen Teil seiner
-    // Fahrer. Wer fährt, wechselt reihum (jeder gleich oft); die Aufstellungen beider Teams sind
-    // versetzt, damit möglichst jeder einmal auf jeden trifft.
-    const k = Math.max(1, Math.floor(per / 2))
-    const kOf = (t: TeamState) => Math.min(k, t.drivers.length)
-    const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x)
-    const cycle = (t: TeamState) => t.drivers.length / gcd(t.drivers.length, kOf(t))
-    const racesFor = (a: TeamState, b: TeamState) => {
-      const ca = cycle(a)
-      const cb = cycle(b)
-      const lcm = (ca * cb) / gcd(ca, cb)
-      return lcm <= 6 ? lcm : Math.max(ca, cb)
-    }
-    const lineup = (t: TeamState, j: number) => {
-      const m = members.get(t.id)!
-      const kt = kOf(t)
-      const start = (j * kt) % m.length
-      return Array.from({ length: kt }, (_, x) => m[(start + x) % m.length])
-    }
-    const { rr, halfPossible, half, list } = pairRounds()
-    const count = (rounds2: [TeamState, TeamState][][]) => rounds2.flat().reduce((a, [x, y]) => a + racesFor(x, y), 0)
-    plan = { mode: 'split', perTeam: k, perRound: count(rr), halfPossible, halfCount: count(half ?? balancedHalf(rr, strength)) }
-    list.forEach((pairs, i) => {
-      const r = Math.floor(i / rr.length)
-      for (const [a, b] of pairs) {
-        const n = racesFor(a, b)
-        for (let j = 0; j < n; j++) {
-          add([a, b], [...lineup(a, j), ...lineup(b, j + r)], `${a.name} gegen ${b.name} · Aufstellung ${j + 1} von ${n}${rounds > 1 ? ` · Durchgang ${r + 1}` : ''}`)
-        }
+    // Bliebe bei Team gegen Team eine Spur frei (ungerade Spurzahl, z. B. 1 gegen 1 auf 3 Spuren):
+    // wie „Einer je Team“ – je Lauf ein Fahrer aus so vielen Teams, wie Spuren da sind
+    const instead = per % 2 === 1 ? mixed() : null
+    if (instead) {
+      plan = instead
+    } else {
+      // Team gegen Team, aber nicht alle passen auf die Bahn: jedes Team schickt einen Teil seiner
+      // Fahrer. Wer fährt, wechselt reihum (jeder gleich oft); die Aufstellungen beider Teams sind
+      // versetzt, damit möglichst jeder einmal auf jeden trifft.
+      const k = Math.max(1, Math.floor(per / 2))
+      const kOf = (t: TeamState) => Math.min(k, t.drivers.length)
+      const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x)
+      const cycle = (t: TeamState) => t.drivers.length / gcd(t.drivers.length, kOf(t))
+      const racesFor = (a: TeamState, b: TeamState) => {
+        const ca = cycle(a)
+        const cb = cycle(b)
+        const lcm = (ca * cb) / gcd(ca, cb)
+        return lcm <= 6 ? lcm : Math.max(ca, cb)
       }
-    })
+      const lineup = (t: TeamState, j: number) => {
+        const m = members.get(t.id)!
+        const kt = kOf(t)
+        const start = (j * kt) % m.length
+        return Array.from({ length: kt }, (_, x) => m[(start + x) % m.length])
+      }
+      const { rr, halfPossible, half, list } = pairRounds()
+      const count = (rounds2: [TeamState, TeamState][][]) => rounds2.flat().reduce((a, [x, y]) => a + racesFor(x, y), 0)
+      plan = { mode: 'split', perTeam: k, perRound: count(rr), halfPossible, halfCount: count(half ?? balancedHalf(rr, strength)) }
+      list.forEach((pairs, i) => {
+        const r = Math.floor(i / rr.length)
+        for (const [a, b] of pairs) {
+          const n = racesFor(a, b)
+          for (let j = 0; j < n; j++) {
+            add([a, b], [...lineup(a, j), ...lineup(b, j + r)], `${a.name} gegen ${b.name} · Aufstellung ${j + 1} von ${n}${rounds > 1 ? ` · Durchgang ${r + 1}` : ''}`)
+          }
+        }
+      })
+    }
   } else {
     plan = mixed() ?? slots()
   }

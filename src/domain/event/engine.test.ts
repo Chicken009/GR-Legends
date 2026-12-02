@@ -615,6 +615,16 @@ describe('Teamrennen: gemischte Läufe', () => {
     expect(old.heats.every((h) => h.entrants.length === 2)).toBe(true)
   })
 
+  it('„Team gegen Team“ mit freier Spur wird gemischt, bei gerader Spurzahl bleibt es Team gegen Team', () => {
+    const s = make({ teamMode: 'teams' })
+    expect(s.sections[0].teamPlan).toMatchObject({ mode: 'mixed', runs: 3, everyone: true })
+    expect(s.heats.every((h) => h.entrants.length === 3)).toBe(true)
+    const six = teamsOf([['A', 'B', 'C'], ['D', 'E', 'F'], ['G', 'H', 'I']])
+    expect(make({ teamMode: 'teams' }, '2026-12-10', six, 4).sections[0].teamPlan?.mode).toBe('split')
+    // vor dem Stichtag wie bisher 1 gegen 1
+    expect(make({ teamMode: 'teams' }, '2026-11-22').sections[0].teamPlan?.mode).toBe('split')
+  })
+
   it('gleicher Startwert = gleicher Plan', () => {
     expect(make({ rounds: 2 }).heats.map(names)).toEqual(make({ rounds: 2 }).heats.map(names))
   })
