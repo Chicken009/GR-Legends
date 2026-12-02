@@ -916,6 +916,9 @@ function TeamPlanHint({ plan, sec, onChange }: { plan: TeamPlan; sec: SectionDef
           Ganze Teams passen nicht auf die Bahn: Jedes Team schickt {plan.perTeam} Fahrer pro Rennen. Wer fährt, wechselt reihum, sodass jeder gleich oft dran ist; die Aufstellungen sind versetzt, damit möglichst jeder einmal auf jeden trifft.
         </span>
       )}
+      {sec.teamMode === 'teams' && plan.mode === 'slots' && (
+        <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>Team gegen Team ließe eine Spur frei, deshalb wie „Einer je Team“.</span>
+      )}
       {sec.teamMode === 'single' && plan.mode === 'slots' && (
         <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
           {plan.halfPossible

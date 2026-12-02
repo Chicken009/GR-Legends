@@ -1174,9 +1174,10 @@ function sectionTeam(env: Env, sec: SectionDef, teams: TeamState[], per: number)
       for (const g of chunkEven(order, perHeat)) if (g.length > 1) add(g, g.flatMap((t) => members.get(t.id)!), null)
     }
   } else if (choice === 'teams' && teams.length > 1) {
-    // Bliebe bei Team gegen Team eine Spur frei (ungerade Spurzahl, z. B. 1 gegen 1 auf 3 Spuren):
-    // wie „Einer je Team“ – je Lauf ein Fahrer aus so vielen Teams, wie Spuren da sind
-    const instead = per % 2 === 1 ? mixed() : null
+    // Bliebe bei Team gegen Team eine Spur frei (ungerade Spurzahl, z. B. 1 gegen 1 auf 3 Spuren)
+    // und gibt es mindestens so viele Teams wie Spuren: wie „Einer je Team“, das füllt die Bahn
+    // (mehr Teams als Spuren: gemischt; genau so viele: die Nr. 1 aller Teams zusammen usw.)
+    const instead = per % 2 === 1 && teams.length >= per && env.def.start >= TEAM_MIX_FROM ? (mixed() ?? slots()) : null
     if (instead) {
       plan = instead
     } else {

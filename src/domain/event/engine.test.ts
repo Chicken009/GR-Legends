@@ -621,6 +621,12 @@ describe('Teamrennen: gemischte Läufe', () => {
     expect(s.heats.every((h) => h.entrants.length === 3)).toBe(true)
     const six = teamsOf([['A', 'B', 'C'], ['D', 'E', 'F'], ['G', 'H', 'I']])
     expect(make({ teamMode: 'teams' }, '2026-12-10', six, 4).sections[0].teamPlan?.mode).toBe('split')
+    // genau so viele Teams wie Spuren: die Nr. 1 aller Teams zusammen, dann die Nr. 2
+    const three = make({ teamMode: 'teams' }, '2026-12-10', teamsOf([['A', 'D'], ['B', 'E'], ['C', 'F']]))
+    expect(three.sections[0].teamPlan?.mode).toBe('slots')
+    expect(three.heats.map((h) => h.entrants.length)).toEqual([3, 3])
+    // nur zwei Teams: bleibt 1 gegen 1
+    expect(make({ teamMode: 'teams' }, '2026-12-10', teamsOf([['A', 'C'], ['B', 'D']])).sections[0].teamPlan?.mode).toBe('split')
     // vor dem Stichtag wie bisher 1 gegen 1
     expect(make({ teamMode: 'teams' }, '2026-11-22').sections[0].teamPlan?.mode).toBe('split')
   })
