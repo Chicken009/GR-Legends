@@ -79,7 +79,8 @@ export interface TeamRule {
  */
 export type SectionFormat = 'quali' | 'races' | 'ladder' | 'ko' | 'team' | 'custom' | 'free'
 
-export type Seeding = 'previous' | 'elo' | 'random'
+/** previous = Ergebnis des vorigen Abschnitts · elo · random = ausgelost · manual = eigene Reihenfolge (`order`) */
+export type Seeding = 'previous' | 'elo' | 'random' | 'manual'
 
 export interface SectionDef {
   id: string
@@ -89,6 +90,8 @@ export interface SectionDef {
   weight: number
   /** Startreihenfolge / Einteilung */
   seeding: Seeding
+  /** seeding manual: Fahrer in Startreihenfolge (Nr. 1 zuerst); wer fehlt, kommt nach Elo dahinter */
+  order?: string[]
   /** Fahrzeuge gleichzeitig (leer = vom Wettkampf) */
   maxPerHeat?: number
   /** Fahrzeugregel (leer = vom Wettkampf) */

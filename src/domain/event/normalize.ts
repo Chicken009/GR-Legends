@@ -53,8 +53,9 @@ function normalizeSection(v: Obj, i: number): SectionDef {
     name: str(v.name) || `Abschnitt ${i + 1}`,
     format,
     weight: num(v.weight, format === 'quali' ? 0 : 1, 0, 10),
-    seeding: oneOf(v.seeding, ['previous', 'elo', 'random'] as const, 'previous'),
+    seeding: oneOf(v.seeding, ['previous', 'elo', 'random', 'manual'] as const, 'previous'),
   }
+  if (Array.isArray(v.order)) out.order = strList(v.order)
   if (v.maxPerHeat != null) out.maxPerHeat = num(v.maxPerHeat, 4, 1, 12)
   if (v.cars != null) out.cars = normalizeCars(v.cars)
   if (v.laps != null) out.laps = num(v.laps, 10, 1, 999)

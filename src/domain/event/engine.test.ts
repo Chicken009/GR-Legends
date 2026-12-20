@@ -546,6 +546,37 @@ describe('Teamrennen: Paarungen und Ausgleich', () => {
   })
 })
 
+describe('Eigene Startreihenfolge', () => {
+  const drivers = ['A', 'B', 'C', 'D', 'E', 'F']
+  const names = (h: { entrants: { name: string | null }[] }) => h.entrants.map((e) => e.name)
+  const ko = (order?: string[]) => computeEvent(def({ drivers, maxPerHeat: 3, sections: [newSection('ko', { id: 'k', seeding: 'manual', order })] }), ctx())
+
+  it('K.-o.: Läufe folgen der eigenen Reihenfolge, Startaufstellung auch', () => {
+    // Setzliste per Schlange: 1, 4, 5 in Lauf 1 · 2, 3, 6 in Lauf 2
+    const s = ko(['F', 'E', 'D', 'C', 'B', 'A'])
+    expect(s.sections[0].seeds).toEqual(['F', 'E', 'D', 'C', 'B', 'A'])
+    const first = s.heats.filter((h) => h.id.startsWith('k-r1-'))
+    expect(first.map((h) => new Set(names(h)))).toEqual([new Set(['F', 'C', 'B']), new Set(['E', 'D', 'A'])])
+    expect(first[0].grid?.map((e) => e.name)).toEqual(['F', 'C', 'B'])
+    expect(first[0].gridFrom).toBe('eigene Reihenfolge')
+  })
+
+  it('fehlende Fahrer nach Elo dahinter, unbekannte und doppelte Namen fallen weg', () => {
+    const s = ko(['C', 'X', 'C'])
+    expect(s.sections[0].seeds?.[0]).toBe('C')
+    expect(s.sections[0].seeds).toHaveLength(6)
+    expect(new Set(s.sections[0].seeds)).toEqual(new Set(drivers))
+    // ohne Liste wie nach Elo
+    const elo = computeEvent(def({ drivers, maxPerHeat: 3, sections: [newSection('ko', { id: 'k', seeding: 'elo' })] }), ctx())
+    expect(ko().sections[0].seeds).toEqual(elo.sections[0].seeds)
+  })
+
+  it('bleibt beim Speichern erhalten', () => {
+    const d = normalizeEvent(JSON.parse(serializeEvent(def({ drivers, sections: [newSection('ko', { id: 'k', seeding: 'manual', order: ['B', 'A'] })] }))))
+    expect(d.sections[0]).toMatchObject({ seeding: 'manual', order: ['B', 'A'] })
+  })
+})
+
 describe('Teamrennen: gemischte Läufe', () => {
   const teamsOf = (names: string[][]) => names.map((drivers, i) => ({ name: `T${i + 1}`, drivers }))
   const four = teamsOf([['A', 'E'], ['B', 'F'], ['C', 'G'], ['D', 'H']])

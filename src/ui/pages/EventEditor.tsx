@@ -4,7 +4,7 @@ import { eventSessions } from '../../data/useRaceDays'
 import { carScale } from '../../data/settings'
 import { isGuest } from '../../domain/drivers'
 import { eventCars, eventContext, typicalLapMs } from '../../domain/event/context'
-import { carCap, CLOSE_LOSS_LAPS, TEAMS_BY_AVERAGE_FROM, teamsAsDefs, teamSplit, type Heat, type TeamPlan, type TeamState } from '../../domain/event/engine'
+import { carCap, CLOSE_LOSS_LAPS, TEAMS_BY_AVERAGE_FROM, teamsAsDefs, teamSplit, type Heat, type SectionState, type TeamPlan, type TeamState } from '../../domain/event/engine'
 import { todayIso } from '../../domain/event/insights'
 import { RATING } from '../../domain/rating'
 import { eventSlug, normalizeEvent, serializeEvent } from '../../domain/event/normalize'
@@ -51,7 +51,7 @@ function writeDraft(def: EventDef | null, templateId: string | null = null) {
 
 const clone = (d: EventDef): EventDef => JSON.parse(JSON.stringify(d)) as EventDef
 
-const SEEDING_LABEL: Record<Seeding, string> = { previous: 'Ergebnis des vorigen Abschnitts', elo: 'Nach Elo', random: 'Ausgelost' }
+const SEEDING_LABEL: Record<Seeding, string> = { previous: 'Ergebnis des vorigen Abschnitts', elo: 'Nach Elo', random: 'Ausgelost', manual: 'Selbst festlegen' }
 
 const FORMAT_HELP: Record<SectionFormat, string> = {
   quali: 'Wertung nach der schnellsten Runde. Mit „1 gleichzeitig“ fährt jeder allein.',
@@ -346,6 +346,7 @@ export function EventEditor() {
             count={def.sections.length}
             def={def}
             plan={state.sections[i]?.teamPlan}
+            part={state.sections[i]}
             onChange={(patch) => updateSection(i, patch)}
             onMove={(dir) =>
               setDef((d) => {
@@ -743,7 +744,7 @@ function TeamEditor({ def, update, teams, warnings }: { def: EventDef; update: (
   )
 }
 
-function SectionEditor({ sec, index, count, def, plan, onChange, onMove, onRemove }: { sec: SectionDef; index: number; count: number; def: EventDef; plan?: TeamPlan; onChange: (p: Partial<SectionDef>) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void }) {
+function SectionEditor({ sec, index, count, def, plan, part, onChange, onMove, onRemove }: { sec: SectionDef; index: number; count: number; def: EventDef; plan?: TeamPlan; part?: SectionState; onChange: (p: Partial<SectionDef>) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void }) {
   const per = sec.maxPerHeat ?? def.maxPerHeat
   return (
     <div className="inner" style={{ padding: 12, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 12, border: '1px solid var(--line-2)' }}>
@@ -796,8 +797,8 @@ function SectionEditor({ sec, index, count, def, plan, onChange, onMove, onRemov
             </span>
           </Group>
         )}
-        {(sec.format === 'races' || sec.format === 'ladder' || sec.format === 'ko') && (sec.seeding === 'elo' || sec.seeding === 'previous') && (
-          <Group label="Startaufstellung" help={sec.seeding === 'elo' || index === 0 ? 'nach Elo zu Beginn des Wettkampfs' : 'nach dem Ergebnis des vorigen Abschnitts'}>
+        {(sec.format === 'races' || sec.format === 'ladder' || sec.format === 'ko') && sec.seeding !== 'random' && (
+          <Group label="Startaufstellung" help={sec.seeding === 'manual' ? 'nach deiner Reihenfolge' : sec.seeding === 'elo' || index === 0 ? 'nach Elo zu Beginn des Wettkampfs' : 'nach dem Ergebnis des vorigen Abschnitts'}>
             <Segment small label="Startaufstellung" value={sec.gridOrder ?? 'best'} onChange={(v) => onChange({ gridOrder: v === 'worst' ? 'worst' : undefined })} options={[['best', 'Beste vorne'], ['worst', 'Schwächste vorne']]} />
           </Group>
         )}
@@ -852,6 +853,7 @@ function SectionEditor({ sec, index, count, def, plan, onChange, onMove, onRemov
         )}
       </div>
       {sec.format === 'team' && plan && <TeamPlanHint plan={plan} sec={sec} onChange={onChange} />}
+      {sec.seeding === 'manual' && sec.format !== 'team' && sec.format !== 'custom' && sec.format !== 'free' && <SeedOrder sec={sec} part={part} drivers={def.drivers} onChange={onChange} />}
       {sec.format !== 'free' && (
         <label className="check" style={{ alignSelf: 'flex-start', background: 'var(--card)' }}>
           <input type="checkbox" checked={sec.cars != null} onChange={(e) => onChange({ cars: e.target.checked ? JSON.parse(JSON.stringify(def.cars)) : undefined })} />
@@ -861,6 +863,61 @@ function SectionEditor({ sec, index, count, def, plan, onChange, onMove, onRemov
       {sec.cars && <CarRuleEditor rule={sec.cars} onChange={(cars) => onChange({ cars })} drivers={def.drivers} />}
       {sec.cars && <CapNote rule={sec.cars} per={per} />}
       {sec.format === 'custom' && <CustomHeats sec={sec} def={def} onChange={onChange} />}
+    </div>
+  )
+}
+
+/**
+ * Eigene Startreihenfolge: Nr. 1 zuerst. Daneben steht, in welchem Lauf der Platz landet – so lässt
+ * sich ein schon gefahrener Wettkampf nachbauen. Verschieben mit ↑/↓ oder zwei Namen antippen = tauschen.
+ */
+function SeedOrder({ sec, part, drivers, onChange }: { sec: SectionDef; part?: SectionState; drivers: string[]; onChange: (p: Partial<SectionDef>) => void }) {
+  const [pick, setPick] = useState<number | null>(null)
+  const list = part?.seeds ?? drivers
+  const heatOf = (n: string) => part?.heats.find((h) => h.entrants.some((e) => e.name === n))?.label ?? null
+  const save = (next: string[]) => {
+    setPick(null)
+    onChange({ order: next })
+  }
+  const swap = (a: number, b: number) => {
+    if (b < 0 || b >= list.length || a === b) return
+    const next = [...list]
+    ;[next[a], next[b]] = [next[b], next[a]]
+    save(next)
+  }
+  if (!list.length) return null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)' }}>Startreihenfolge</span>
+      <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>Nr. 1 ist der Gesetzte. Zwei Namen antippen tauscht sie.</span>
+      {list.map((n, i) => (
+        <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 34 }}>
+          <span className="num" style={{ width: 20, textAlign: 'right', fontSize: 13, color: 'var(--muted)' }}>
+            {i + 1}
+          </span>
+          <button
+            type="button"
+            className="btn ghost"
+            aria-pressed={pick === i}
+            style={{ flex: 1, minWidth: 0, minHeight: 38, padding: '2px 8px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 1, textAlign: 'left', ...(pick === i ? { outline: `2px solid ${EVENT_ACCENT}` } : {}) }}
+            onClick={() => (pick == null ? setPick(i) : pick === i ? setPick(null) : swap(pick, i))}
+          >
+            <span style={{ fontSize: 13, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n}</span>
+            {heatOf(n) && <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>{heatOf(n)}</span>}
+          </button>
+          <button type="button" className="icon-btn" style={{ width: 34 }} onClick={() => swap(i, i - 1)} disabled={i === 0} aria-label={`${n} nach oben`}>
+            ↑
+          </button>
+          <button type="button" className="icon-btn" style={{ width: 34 }} onClick={() => swap(i, i + 1)} disabled={i === list.length - 1} aria-label={`${n} nach unten`}>
+            ↓
+          </button>
+        </div>
+      ))}
+      {sec.order?.length ? (
+        <button type="button" className="btn ghost" style={{ alignSelf: 'flex-start', minHeight: 30, fontSize: 12 }} onClick={() => onChange({ order: undefined })}>
+          Zurücksetzen (nach Elo)
+        </button>
+      ) : null}
     </div>
   )
 }

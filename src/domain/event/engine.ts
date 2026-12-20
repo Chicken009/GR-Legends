@@ -128,6 +128,8 @@ export interface SectionState {
   teamPlan?: TeamPlan
   /** Teamrennen: geplante Läufe je Fahrer und die meisten eines Fahrers (Hochrechnung der Einzelwertung) */
   runs?: { planned: Map<string, number>; most: number }
+  /** Startreihenfolge des Abschnitts (Nr. 1 zuerst), soweit sie schon feststeht – für den Editor */
+  seeds?: string[]
 }
 
 export interface Bonus {
@@ -1300,6 +1302,10 @@ function sectionFree(env: Env, sec: SectionDef, drivers: string[]): Omit<Section
 function seedsFor(env: Env, sec: SectionDef, prev: SectionState | null, drivers: string[]): Entrant[] {
   const byElo = [...drivers].sort((a, b) => env.ctx.elo(b) - env.ctx.elo(a) || a.localeCompare(b))
   if (sec.seeding === 'random') return shuffle(byElo, `${env.def.seed}|${sec.id}`).map(named)
+  if (sec.seeding === 'manual') {
+    const fixed = [...new Set(sec.order ?? [])].filter((n) => drivers.includes(n))
+    return [...fixed, ...byElo.filter((n) => !fixed.includes(n))].map(named)
+  }
   if (sec.seeding === 'elo' || !prev) return byElo.map(named)
   if (!prev.complete) return byElo.map((_, i) => placeholder(`Platz ${i + 1} ${prev.def.name}`))
   const fromPrev = prev.ranking.map((r) => r.name).filter((n) => drivers.includes(n))
@@ -1378,6 +1384,7 @@ function computeByPoints(def: EventDef, ctx: EventContext): EventState {
     const per = Math.min(wanted, cap ?? wanted)
     if (cap != null && cap < wanted) warnings.push(`${sec.name}: Nur ${cap} ${cap === 1 ? 'Auto' : 'Autos'} ausgewählt – es fahren höchstens ${cap} gleichzeitig.`)
     let part: Omit<SectionState, 'def'>
+    let seedNames: string[] | undefined
     if (sec.format === 'free') part = sectionFree(env, sec, drivers)
     else if (sec.format === 'custom') part = sectionCustom(env, sec, drivers)
     else if (sec.format === 'team') {
@@ -1385,6 +1392,7 @@ function computeByPoints(def: EventDef, ctx: EventContext): EventState {
       part = teams.length ? sectionTeam(env, sec, teams, per) : sectionRaces(env, sec, seedsFor(env, sec, prev, drivers), per)
     } else {
       const seeds = seedsFor(env, sec, prev, drivers)
+      if (seeds.every((e) => e.name != null)) seedNames = seeds.map((e) => e.name!)
       if (sec.format === 'quali') part = sectionQuali(env, sec, seeds, per)
       else if (sec.format === 'ladder') part = sectionLadder(env, sec, seeds, per)
       else if (sec.format === 'ko') part = sectionKo(env, sec, seeds, per)
@@ -1392,7 +1400,12 @@ function computeByPoints(def: EventDef, ctx: EventContext): EventState {
     }
     // Startaufstellung: nach dem Ergebnis des vorigen Abschnitts (z. B. Qualifying), sobald es
     // feststeht, oder nach der Elo zu Beginn des Wettkampfs – Beste oder Schwächste vorne
-    const byPrev = sec.seeding === 'previous' && prev?.complete && prev.ranking.length ? new Map(prev.ranking.map((r, k) => [r.name, k])) : null
+    const byPrev =
+      sec.seeding === 'manual' && seedNames
+        ? new Map(seedNames.map((n, k) => [n, k]))
+        : sec.seeding === 'previous' && prev?.complete && prev.ranking.length
+          ? new Map(prev.ranking.map((r, k) => [r.name, k]))
+          : null
     // Erster Abschnitt mit „vorheriger Abschnitt“ = nach Elo
     const byElo = !byPrev && (sec.seeding === 'elo' || (sec.seeding === 'previous' && !prev))
     // Vorheriger Abschnitt läuft noch: Startplätze folgen – nur der Hinweis, woher sie kommen
@@ -1407,10 +1420,10 @@ function computeByPoints(def: EventDef, ctx: EventContext): EventState {
         if (h.status === 'done' || h.kind !== 'race' || h.entrants.length < 2) continue
         const named = h.entrants.filter((e) => e.name != null).sort((a, b) => dir * (key(a.name!) - key(b.name!)))
         h.grid = [...named, ...h.entrants.filter((e) => e.name == null)]
-        h.gridFrom = `${byPrev ? prev!.def.name : 'Elo'}${sec.gridOrder === 'worst' ? ', Schwächste vorne' : ''}`
+        h.gridFrom = `${sec.seeding === 'manual' ? 'eigene Reihenfolge' : byPrev ? prev!.def.name : 'Elo'}${sec.gridOrder === 'worst' ? ', Schwächste vorne' : ''}`
       }
     }
-    const state: SectionState = { def: sec, ...part }
+    const state: SectionState = { def: sec, ...part, ...(seedNames ? { seeds: seedNames } : {}) }
     states[i] = state
     if (sec.format !== 'free') prev = state
   }

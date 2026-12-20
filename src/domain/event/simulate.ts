@@ -214,8 +214,8 @@ function favoriteReasons(def: EventDef, ctx: EventContext, wins: Map<string, num
   if (bonus.length) out.push(`Bonus für ${bonus.join(' und ')} geht fast immer an die Schnellsten.`)
   for (const sec of def.sections) {
     if (sec.weight <= 0) continue
-    if (sec.format === 'ladder' && sec.seeding !== 'random') out.push(`${sec.name}: Die Stärksten starten weiter oben und bekommen Punkte gegen alle, die vorher ausscheiden.`)
-    if (sec.format === 'ko' && sec.seeding !== 'random') out.push(`${sec.name}: Die Setzliste verteilt die Stärksten so, dass sie sich erst spät treffen.`)
+    if (sec.format === 'ladder' && (sec.seeding === 'elo' || sec.seeding === 'previous')) out.push(`${sec.name}: Die Stärksten starten weiter oben und bekommen Punkte gegen alle, die vorher ausscheiden.`)
+    if (sec.format === 'ko' && (sec.seeding === 'elo' || sec.seeding === 'previous')) out.push(`${sec.name}: Die Setzliste verteilt die Stärksten so, dass sie sich erst spät treffen.`)
   }
   const cars = def.cars.mode
   if (cars === 'free' || cars === 'fixed' || cars === 'list') out.push('Die Autos gleichen nichts aus – mit „Nach Können zuteilen“ bekommt der Schwächste das stärkste Auto.')
