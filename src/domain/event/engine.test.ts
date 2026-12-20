@@ -197,6 +197,33 @@ describe('Rennen, K.-o. und Teams', () => {
     expect(s.sections[0].ranking.map((r) => r.points)).toEqual([4, 2, 0, 0])
   })
 
+  it('K.-o. mit Duellen und ungerader Fahrerzahl: Freilos für den Gesetzten, n − 1 Läufe', () => {
+    const seven = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
+    const d = def({ drivers: seven, sections: [newSection('ko', { id: 'k', maxPerHeat: 2, advance: 1, seeding: 'manual', order: seven })] })
+    const plan = computeEvent(d, ctx())
+    expect(plan.heats).toHaveLength(6)
+    expect(plan.heats.every((h) => h.entrants.length === 2)).toBe(true)
+    expect(plan.heats.slice(0, 3).map((h) => h.entrants.map((e) => e.name))).toEqual([
+      ['B', 'G'],
+      ['C', 'F'],
+      ['D', 'E'],
+    ])
+    expect(plan.heats[0].note).toContain('Freilos: A')
+    expect(plan.heats[3].entrants[0].name).toBe('A')
+    const s = playThrough(d, ctx(), 'x', 10000)
+    expect(s.complete).toBe(true)
+    expect(s.sections[0].ranking).toHaveLength(7)
+    // Freilose nur in Runde 1: danach bleiben 4, 8, 16 …
+    for (const n of [5, 6, 9, 12]) {
+      const names = 'ABCDEFGHIJKL'.slice(0, n).split('')
+      const k = def({ drivers: names, sections: [newSection('ko', { id: 'k', maxPerHeat: 2, advance: 1, seeding: 'elo' })] })
+      const p = computeEvent(k, ctx())
+      expect(p.heats).toHaveLength(n - 1)
+      expect(p.heats.every((h) => h.entrants.length === 2)).toBe(true)
+      expect(playThrough(k, ctx(), 'y', 10000).complete).toBe(true)
+    }
+  })
+
   it('bildet ausgeglichene Teams, die bei jedem gleich sind', () => {
     const d = def({ drivers: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], teams: { mode: 'elo', size: 2, teams: [] }, sections: [] })
     const { teams } = buildTeams(d, d.drivers, (n) => ELO[n])

@@ -934,7 +934,9 @@ function runLadder(env: Env, sec: SectionDef, seeds: Entrant[], plan: { direct: 
 /**
  * K.-o.: Gruppen so gleich groß wie möglich. In jeder Gruppe scheiden gleich viele aus – so viele,
  * wie es die kleinste Gruppe bei `advance` Weiterkommenden zulässt. Größere Gruppen bringen also
- * einen mehr weiter, statt dass dort das Weiterkommen schwerer ist.
+ * einen mehr weiter, statt dass dort das Weiterkommen schwerer ist. Bleibt in einer Gruppe nur einer
+ * übrig (z. B. Duelle bei ungerader Fahrerzahl), hat er ein Freilos: kein Lauf, er ist direkt weiter.
+ * Per Schlange trifft das die Gesetzten zuerst.
  */
 function sectionKo(env: Env, sec: SectionDef, seeds: Entrant[], per: number): Omit<SectionState, 'def'> {
   if (!seeds.length) return { heats: [], ranking: [], teamRanking: null, started: false, complete: false }
@@ -945,16 +947,31 @@ function sectionKo(env: Env, sec: SectionDef, seeds: Entrant[], per: number): Om
   while (field.length) {
     const final = field.length <= per
     const count = final ? 1 : Math.ceil(field.length / per)
-    const groups = snake(field, count).filter((g) => g.length)
+    let byes: Entrant[] = []
+    let groups: Entrant[][]
+    // Duelle: in Runde 1 so viele Duelle, dass danach 4, 8, 16 … übrig sind – die Gesetzten haben
+    // Freilose, später gibt es keine mehr (Gesetzte gegen Ungesetzte wie im Turnierbaum)
+    let pow = 1
+    while (pow * 2 <= field.length) pow *= 2
+    if (per === 2 && level === 0 && !final && pow < field.length) {
+      const duels = field.length - pow
+      byes = field.slice(0, field.length - 2 * duels)
+      groups = snake(field.slice(byes.length), duels)
+    } else {
+      const all = snake(field, count).filter((g) => g.length)
+      // Sonst: allein in der Gruppe = Freilos (nur wenn es noch echte Läufe gibt)
+      byes = !final && all.some((g) => g.length > 1) ? all.filter((g) => g.length === 1).flat() : []
+      groups = all.filter((g) => g.length > 1 || !byes.includes(g[0]))
+    }
     const minSize = Math.min(...groups.map((g) => g.length))
     const out = final ? 0 : Math.max(1, minSize - Math.min(sec.advance ?? 1, per - 1, minSize - 1))
     const nextCount = field.length - out * groups.length
     const semi = !final && nextCount <= per
-    const next: Entrant[] = []
+    const next: Entrant[] = [...byes]
     groups.forEach((g, k) => {
       const label = final ? 'Finale' : semi ? `Halbfinale ${k + 1}` : `Runde ${level + 1} · Lauf ${k + 1}`
       const adv = final ? 0 : g.length - out
-      const heat = addHeat(env, sec, { id: `${sec.id}-r${level + 1}-${k + 1}`, label: groups.length === 1 && !final ? `Runde ${level + 1}` : label, kind: 'race', entrants: g, note: final ? 'Entscheidet den Sieg' : `Top ${adv} kommen weiter` })
+      const heat = addHeat(env, sec, { id: `${sec.id}-r${level + 1}-${k + 1}`, label: groups.length === 1 && !final ? `Runde ${level + 1}` : label, kind: 'race', entrants: g, note: final ? 'Entscheidet den Sieg' : `Top ${adv} kommen weiter${k === 0 && byes.length ? ` · Freilos: ${byes.map((e) => e.name ?? e.label).join(', ')}` : ''}` })
       heats.push(heat)
       if (heat.status === 'done') {
         const up = heat.order.slice(0, adv)
